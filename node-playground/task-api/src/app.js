@@ -1,8 +1,18 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import { validate, createTaskSchema, updateTaskSchema } from './validate.js';
 
 const app = express();
+
 app.use(express.json({ limit: '100kb' }));
+
+app.use((req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+        console.log(`${req.method} ${req.path} - ${Date.now() - start}ms`);
+    });
+    next();
+});
 
 const tasks = [];
 
@@ -33,57 +43,18 @@ app.get('/api/tasks/:id', (req, res) => {
     res.json(task);
 });
 
-app.post('/api/tasks', (req, res) => {
-    const title = req.body?.title;
-    const priority = req.body?.priority;
-
-    if (typeof title !== 'string' || !title.trim()) {
-        return res.status(400).json({ error: 'Title is required' });
-    }
-    if (priority !== undefined && !['low', 'medium', 'high'].includes(priority)) {
-        return res.status(400).json({ error: 'priority must be low, medium, or high' });
-    }
-
-    const task = {
-        id: randomUUID(),
-        title: title.trim(),
-        priority: priority ?? 'medium',
-        completed: false,
-    };
-
+app.post('/api/tasks', validate(createTaskSchema), (req, res) => {
+    const task = { id: randomUUID(), ...req.validated, completed: false };
     tasks.push(task);
+    
     res.status(201).location(`/api/tasks/${task.id}`).json(task);
 });
 
-app.patch('/api/tasks/:id', (req, res) => {
+app.patch('/api/tasks/:id', validate(updateTaskSchema), (req, res) => {
     const task = tasks.find(t => t.id === req.params.id);
-    if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (!task) return res.status(404).json({ error: 'Task not found'});
 
-    if (!req.body || Object.keys(req.body).length === 0) {
-        return res.status(400).json({ error: 'No fields to update' });
-    }
-
-    if ('title' in req.body) {
-        if (typeof req.body.title !== 'string' || !req.body.title.trim()) {
-            return res.status(400).json({ error: 'title must be a non-empty string' });
-        }
-        task.title = req.body.title.trim();
-    }
-
-    if ('completed' in req.body) {
-        if (typeof req.body.completed !== 'boolean') {
-            return res.status(400).json({ error: 'completed must be boolean' });
-        }
-        task.completed = req.body.completed;
-    } 
-
-    if ('priority' in req.body) {
-        if (!['low', 'medium', 'high'].includes(req.body.priority)) {
-            return res.status(400).json({ error: 'priority must be low, medium, or high' });
-        }
-        task.priority = req.body.priority;
-    }
-
+    Object.assign(task, req.validated);
     res.json(task);
 });
 
@@ -94,6 +65,19 @@ app.delete('/api/tasks/:id', (req, res) => {
 
     tasks.splice(index, 1);
     res.sendStatus(204);
+});
+
+app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
+
+app.use((err, req, res, next) => {
+    const status = Number.isSafeInteger(err.status) && err.status >= 400 && err.status < 500
+        ? err.status
+        : 500;
+    
+    if (status === 500) console.error(err);
+    res.status(status).json({
+        error: status === 500 ? 'Internal server error' : 'Invalid request'
+    });
 });
 
 export default app;
