@@ -7,7 +7,7 @@ import {
 } from '../services/tasks.js';
 
 export async function getTasks(req, res) {
-    res.json(await listTasks());
+    res.json(await listTasks(req.query));
 }
 
 export async function getTask(req, res) {

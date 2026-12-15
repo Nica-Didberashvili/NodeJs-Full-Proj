@@ -2,7 +2,24 @@ import { findAll, findById, create, update, remove } from '../repositories/tasks
 import { AppError } from '../errors.js';
 import { randomUUID } from 'node:crypto';
 
-export const listTasks = () => findAll();
+export const listTasks = async ({ completed, search } = {}) => {
+    let results = await findAll();
+
+    if (completed !== undefined) {
+        if (completed !== 'true' && completed !== 'false') {
+            throw new AppError(400, 'completed must be true or false');
+        }
+        const wanted = completed === 'true';
+        results = results.filter(t => t.completed === wanted);
+    }
+
+    if (search) {
+        const q = search.toLowerCase();
+        results = results.filter(t => t.title.toLowerCase().includes(q));
+    }
+
+    return results;
+};
 
 export const getTaskById = async (id) => {
     const task = await findById(id);
